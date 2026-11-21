@@ -1,0 +1,23 @@
+{
+  "name": "bionicpro-auth",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc --project tsconfig.json",
+    "start": "node dist/server.js"
+  },
+  "dependencies": {
+    "cookie": "^1.1.1",
+    "express": "^5.2.1",
+    "openid-client": "^6.9.1"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.20.4",
+    "typescript": "~5.9.3"
+  }
+}

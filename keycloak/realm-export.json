@@ -122,6 +122,22 @@
         "directAccessGrantsEnabled": true
       },
       {
+        "clientId": "bionicpro-auth",
+        "protocol": "openid-connect",
+        "enabled": true,
+        "publicClient": false,
+        "clientAuthenticatorType": "client-secret",
+        "secret": "${BIONICPRO_AUTH_CLIENT_SECRET}",
+        "standardFlowEnabled": true,
+        "directAccessGrantsEnabled": false,
+        "redirectUris": ["https://localhost:8443/auth/callback"],
+        "attributes": {
+          "pkce.code.challenge.method": "S256",
+          "access.token.lifespan": "120",
+          "use.refresh.tokens": "true"
+        }
+      },
+      {
         "clientId": "reports-api",
         "enabled": true,
         "clientAuthenticatorType": "client-secret",
