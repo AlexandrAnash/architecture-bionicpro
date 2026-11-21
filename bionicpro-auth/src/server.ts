@@ -1,13 +1,11 @@
 import express from "express";
 import { createCipheriv, randomBytes, randomUUID, createDecipheriv } from "node:crypto";
 import * as oidc from "openid-client"
-import { readFileSync } from "node:fs";
-import { createServer } from "node:https";
 import { parse as parseCookies } from "cookie";
 
 
-const HOST = "127.0.0.1";
-const PORT = 8443;
+const HOST = process.env.HOST ?? "127.0.0.1";
+const PORT = 8001;
 
 const app = express();
 
@@ -17,6 +15,12 @@ const LOGIN_LIFETIME_MS = 5 * 60 * 1000;
 
 const SESSION_COOKIE = "__Host-bionicpro_session";
 const SESSION_LIFETIME_MS = 15 * 60 * 1000;
+const SESSION_COOKIE_OPTIONS = {
+  httpOnly: true,
+  secure: true,
+  sameSite: "lax",
+  path: "/",
+} as const;
 const refreshEncryptionKey = randomBytes(32);
 
 const clientSecret = process.env.BIONICPRO_AUTH_CLIENT_SECRET;
@@ -24,21 +28,36 @@ if (!clientSecret) {
   throw new Error("BIONICPRO_AUTH_CLIENT_SECRET is required");
 }
 
+const keycloakIssuer = new URL("http://localhost:8080/realms/reports-realm");
+const discoveryOptions: oidc.DiscoveryRequestOptions = {
+  execute: [oidc.allowInsecureRequests, oidc.enableNonRepudiationChecks],
+};
+
+const internalKeycloakOrigin = process.env.KEYCLOAK_INTERNAL_ORIGIN;
+if (internalKeycloakOrigin) {
+  discoveryOptions[oidc.customFetch] = (url, options) => {
+    const endpoint = new URL(url);
+    if (endpoint.origin !== keycloakIssuer.origin) {
+      throw new Error("Unexpected Keycloak endpoint origin");
+    }
+
+    const target = new URL(internalKeycloakOrigin);
+    target.pathname = endpoint.pathname;
+    target.search = endpoint.search;
+    const headers = new Headers(options.headers);
+    headers.set("Host", keycloakIssuer.host);
+    const body = options.body instanceof Uint8Array ? new Uint8Array(options.body) : options.body;
+    return fetch(target, { ...options, headers, body });
+  };
+}
+
 const keycloak = await oidc.discovery(
-  new URL("http://localhost:8080/realms/reports-realm"),
-  "bionicpro-auth",
-  clientSecret,
-  undefined,
-  { 
-    execute: [
-      oidc.allowInsecureRequests,
-      oidc.enableNonRepudiationChecks
-    ] 
-},
+  keycloakIssuer, "bionicpro-auth", clientSecret, undefined, discoveryOptions,
 );
 
 
 type Session = {
+  id: string;
   accessToken: string;
   accessExpiresAt: number;
   encryptedRefreshToken: ReturnType<typeof encryptRefreshToken>;
@@ -172,22 +191,20 @@ app.get("/auth/callback", async (request, response) => {
       return;
     }
 
-    const sessionId = randomUUID();
     const now = Date.now();
 
-    sessions.set(sessionId, {
+    const session: Session = {
+      id: randomUUID(),
       accessToken: tokens.access_token,
       accessExpiresAt: now + tokens.expires_in * 1000,
       encryptedRefreshToken: encryptRefreshToken(tokens.refresh_token),
       expiresAt: now + SESSION_LIFETIME_MS,
-    });
-    setTimeout(() => sessions.delete(sessionId), SESSION_LIFETIME_MS).unref();
+    };
+    sessions.set(session.id, session);
+    setTimeout(() => sessions.delete(session.id), SESSION_LIFETIME_MS).unref();
 
-    response.cookie(SESSION_COOKIE, sessionId, {
-      httpOnly: true,
-      secure: true,
-      sameSite: "lax",
-      path: "/",
+    response.cookie(SESSION_COOKIE, session.id, {
+      ...SESSION_COOKIE_OPTIONS,
       maxAge: SESSION_LIFETIME_MS,
     });
 
@@ -237,11 +254,20 @@ app.get("/auth/session", async (request, response) => {
     }
   }
 
-  if (sessions.get(sessionId) !== session || session.expiresAt <= Date.now()) {
+  const remainingMs = session.expiresAt - Date.now();
+  if (remainingMs <= 0 || sessions.get(sessionId) !== session) {
     response.status(401).json({ authenticated: false });
     return;
   }
 
+  sessions.delete(sessionId);
+  session.id = randomUUID();
+  sessions.set(session.id, session);
+
+  response.cookie(SESSION_COOKIE, session.id, {
+    ...SESSION_COOKIE_OPTIONS,
+    maxAge: remainingMs,
+  });
   response.json({ authenticated: true });
 })
 
@@ -250,17 +276,7 @@ app.get("/health", (_request, response) => {
   response.json({ status: "ok" });
 });
 
-
-
-
-const server = createServer(
-  {
-    key: readFileSync(new URL("../.certs/localhost-key.pem", import.meta.url)),
-    cert: readFileSync(new URL("../.certs/localhost.pem", import.meta.url)),
-  },
-  app,
-);
-
-server.listen(PORT, HOST, () => {
-  console.log(`bionicpro-auth listening on https://localhost:${PORT}`);
+app.listen(PORT, HOST, (error) => {
+  if (error) throw error;
+  console.log(`bionicpro-auth listening on http://${HOST}:${PORT}`);
 });

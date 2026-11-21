@@ -14,6 +14,8 @@ services:
   keycloak:
     image: quay.io/keycloak/keycloak:21.1
     environment:
+      KC_HOSTNAME_URL: "http://localhost:8080"
+      KC_HOSTNAME_STRICT_BACKCHANNEL: "true"
       KEYCLOAK_ADMIN: admin
       KEYCLOAK_ADMIN_PASSWORD: admin
       KC_DB: postgres
@@ -30,12 +32,26 @@ services:
       - "8080:8080"
     depends_on:
       - keycloak_db
+  bionicpro-auth:
+    build: ./bionicpro-auth
+    restart: on-failure
+    environment:
+      HOST: 0.0.0.0
+      KEYCLOAK_INTERNAL_ORIGIN: http://keycloak:8080
+      BIONICPRO_AUTH_CLIENT_SECRET: "${BIONICPRO_AUTH_CLIENT_SECRET:?Set BIONICPRO_AUTH_CLIENT_SECRET in .env}"
+    depends_on:
+      - keycloak
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile
     ports:
       - "3000:3000"
+      - "127.0.0.1:8443:8443"
+    volumes:
+      - ./bionicpro-auth/.certs:/etc/nginx/certs:ro
+    depends_on:
+      - bionicpro-auth
     environment:
       REACT_APP_API_URL: http://localhost:8000
       REACT_APP_KEYCLOAK_URL: http://localhost:8080
