@@ -1,13 +1,13 @@
 import React, { useState } from 'react';
-import { useKeycloak } from '@react-keycloak/web';
+import { useSession } from '../hooks/useSession';
 
 const ReportPage: React.FC = () => {
-  const { keycloak, initialized } = useKeycloak();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { authStatus } = useSession();
 
   const downloadReport = async () => {
-    if (!keycloak?.token) {
+    if (authStatus !== 'authenticated') {
       setError('Not authenticated');
       return;
     }
@@ -18,7 +18,7 @@ const ReportPage: React.FC = () => {
 
       const response = await fetch(`${process.env.REACT_APP_API_URL}/reports`, {
         headers: {
-          'Authorization': `Bearer ${keycloak.token}`
+          // 'Authorization': `Bearer ${keycloak.token}`
         }
       });
 
@@ -30,19 +30,20 @@ const ReportPage: React.FC = () => {
     }
   };
 
-  if (!initialized) {
+  if (authStatus === 'loading') {
     return <div>Loading...</div>;
   }
 
-  if (!keycloak.authenticated) {
+  if (authStatus === 'anonymous' || authStatus === 'error') {
     return (
       <div className="flex flex-col items-center justify-center min-h-screen bg-gray-100">
-        <button
-          onClick={() => keycloak.login()}
+        {authStatus === 'error' && <div>была ошибка!</div>}
+        <a
+          href='/auth/login'
           className="px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600"
         >
           Login
-        </button>
+        </a>
       </div>
     );
   }

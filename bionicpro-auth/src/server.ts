@@ -220,7 +220,7 @@ app.get("/auth/callback", async (request, response) => {
     return;
   }
 
-  response.json({ status: "authenticated" });
+  response.redirect(303, '/')
 });
 
 app.get("/auth/session", async (request, response) => {
