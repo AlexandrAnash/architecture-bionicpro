@@ -58,6 +58,7 @@ const keycloak = await oidc.discovery(
 
 type Session = {
   id: string;
+  signedInWithYandex: boolean;
   accessToken: string;
   accessExpiresAt: number;
   encryptedRefreshToken: ReturnType<typeof encryptRefreshToken>;
@@ -176,15 +177,7 @@ app.get("/auth/callback", async (request, response) => {
       expectedNonce: attempt.nonce,
       pkceCodeVerifier: attempt.codeVerifier,
     });
-    const claims = tokens.claims();
-
-    console.info("OIDC token metadata", {
-      accessTtlSeconds: tokens.expires_in,
-      hasRefreshToken: Boolean(tokens.refresh_token),
-    }, {
-      claims: JSON.stringify(claims)
-    });
-
+    const signedInWithYandex = tokens.claims()?.identity_provider === "yandex";
 
     if (!tokens.refresh_token || !tokens.expires_in) {
       response.status(502).json({ error: "Incomplete token response" });
@@ -195,6 +188,7 @@ app.get("/auth/callback", async (request, response) => {
 
     const session: Session = {
       id: randomUUID(),
+      signedInWithYandex,
       accessToken: tokens.access_token,
       accessExpiresAt: now + tokens.expires_in * 1000,
       encryptedRefreshToken: encryptRefreshToken(tokens.refresh_token),
@@ -268,7 +262,7 @@ app.get("/auth/session", async (request, response) => {
     ...SESSION_COOKIE_OPTIONS,
     maxAge: remainingMs,
   });
-  response.json({ authenticated: true });
+  response.json({ authenticated: true, signedInWithYandex: session.signedInWithYandex });
 })
 
 

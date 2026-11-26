@@ -25,6 +25,9 @@ export const useSession = () => {
                 } else {
                     setAuthStatus("error");
                 }
+                return response.json();
+            }).then((data) => {
+                console.log('session data = ', data)
             }).catch(() => {
                 if (active) setAuthStatus("error");
             }).finally(() => {
