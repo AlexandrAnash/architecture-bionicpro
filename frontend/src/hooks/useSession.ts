@@ -1,45 +1,58 @@
 import { useEffect, useRef, useState } from 'react';
 
-export const useSession = () => {
+type SessionState =
+  | { authStatus: 'authenticated'; showYandexProfileConsent: boolean }
+  | { authStatus: 'loading' | 'anonymous' | 'error'; showYandexProfileConsent: false };
 
-    type AuthStatus = "loading" | "authenticated" | "anonymous" | "error";
+async function loadSession(): Promise<SessionState> {
+  const response = await fetch('/auth/session');
 
-    const [authStatus, setAuthStatus] = useState<AuthStatus>("loading");
-    const sessionCheck = useRef<Promise<Response> | null>(null);
+  if (response.status === 401) {
+    return { authStatus: 'anonymous', showYandexProfileConsent: false };
+  }
 
-    useEffect(() => {
-        let active = true;
-        sessionCheck.current ??= fetch("/auth/session", {
-            credentials: "same-origin",
-        })
-        const request = sessionCheck.current;
+  if (!response.ok) {
+    return { authStatus: 'error', showYandexProfileConsent: false };
+  }
 
-        request
-            .then((response) => {
-                if (!active) return;
+  const data: {
+    authenticated?: unknown;
+    signedInWithYandex?: unknown;
+    yandexProfileSaved?: unknown;
+  } | null = await response.json();
+  if (data?.authenticated !== true) {
+    return { authStatus: 'error', showYandexProfileConsent: false };
+  }
 
-                if (response.ok) {
-                    setAuthStatus("authenticated");
-                } else if (response.status === 401) {
-                    setAuthStatus("anonymous");
-                } else {
-                    setAuthStatus("error");
-                }
-                return response.json();
-            }).then((data) => {
-                console.log('session data = ', data)
-            }).catch(() => {
-                if (active) setAuthStatus("error");
-            }).finally(() => {
-                sessionCheck.current = null;
-            })
+  return {
+    authStatus: 'authenticated',
+    showYandexProfileConsent: data.signedInWithYandex === true && data.yandexProfileSaved !== true,
+  };
+}
 
-        return () => {
-            active = false;
-        };
-    }, []);
+export function useSession(): SessionState {
+  const [session, setSession] = useState<SessionState>({
+    authStatus: 'loading',
+    showYandexProfileConsent: false,
+  });
+  const sessionCheck = useRef<Promise<SessionState> | null>(null);
 
-    return {
-        authStatus
-    }
+  useEffect(() => {
+    let active = true;
+    sessionCheck.current ??= loadSession();
+
+    sessionCheck.current
+      .then((result) => {
+        if (active) setSession(result);
+      })
+      .catch(() => {
+        if (active) setSession({ authStatus: 'error', showYandexProfileConsent: false });
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  return session;
 }

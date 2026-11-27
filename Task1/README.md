@@ -21,3 +21,7 @@
 ![oauth_yandex](oauth_yandex.png)
 
 ![user_after_login_yandex_oauth](user_after_login_yandex_oauth.png)
+
+![UI modal](modal.png)
+
+![save yandex profile](save_yandex.png)

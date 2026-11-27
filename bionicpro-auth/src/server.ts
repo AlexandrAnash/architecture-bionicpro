@@ -1,7 +1,9 @@
-import express from "express";
+import express, { type Request, type Response } from "express";
 import { createCipheriv, randomBytes, randomUUID, createDecipheriv } from "node:crypto";
 import * as oidc from "openid-client"
 import { parse as parseCookies } from "cookie";
+import { saveOAuthProfile } from "./oauth-profile-store.js";
+import { fetchYandexProfile } from "./yandex-profile.js";
 
 
 const HOST = process.env.HOST ?? "127.0.0.1";
@@ -10,6 +12,7 @@ const PORT = 8001;
 const app = express();
 
 const CALLBACK_URL = "https://localhost:8443/auth/callback";
+const APP_ORIGIN = new URL(CALLBACK_URL).origin;
 const LOGIN_COOKIE = "__Host-bionicpro_login";
 const LOGIN_LIFETIME_MS = 5 * 60 * 1000;
 
@@ -34,6 +37,10 @@ const discoveryOptions: oidc.DiscoveryRequestOptions = {
 };
 
 const internalKeycloakOrigin = process.env.KEYCLOAK_INTERNAL_ORIGIN;
+const yandexBrokerTokenUrl = new URL(
+  `${keycloakIssuer.pathname}/broker/yandex/token`,
+  internalKeycloakOrigin ?? keycloakIssuer,
+);
 if (internalKeycloakOrigin) {
   discoveryOptions[oidc.customFetch] = (url, options) => {
     const endpoint = new URL(url);
@@ -59,11 +66,17 @@ const keycloak = await oidc.discovery(
 type Session = {
   id: string;
   signedInWithYandex: boolean;
+  yandexProfileSaved: boolean;
   accessToken: string;
   accessExpiresAt: number;
   encryptedRefreshToken: ReturnType<typeof encryptRefreshToken>;
   expiresAt: number;
   refreshInProgress?: Promise<void>;
+};
+
+type ActiveSession = {
+  sessionId: string;
+  session: Session;
 };
 
 type LoginAttempt = {
@@ -189,6 +202,7 @@ app.get("/auth/callback", async (request, response) => {
     const session: Session = {
       id: randomUUID(),
       signedInWithYandex,
+      yandexProfileSaved: false,
       accessToken: tokens.access_token,
       accessExpiresAt: now + tokens.expires_in * 1000,
       encryptedRefreshToken: encryptRefreshToken(tokens.refresh_token),
@@ -217,7 +231,10 @@ app.get("/auth/callback", async (request, response) => {
   response.redirect(303, '/')
 });
 
-app.get("/auth/session", async (request, response) => {
+async function requireSession(
+  request: Request,
+  response: Response,
+): Promise<ActiveSession | undefined> {
   response.set("Cache-Control", "no-store");
 
   const cookies = parseCookies(request.headers.cookie ?? "");
@@ -248,12 +265,20 @@ app.get("/auth/session", async (request, response) => {
     }
   }
 
+  return { sessionId, session };
+}
+
+function requireCurrentSession({ sessionId, session }: ActiveSession, response: Response): number {
   const remainingMs = session.expiresAt - Date.now();
   if (remainingMs <= 0 || sessions.get(sessionId) !== session) {
     response.status(401).json({ authenticated: false });
-    return;
+    return 0;
   }
 
+  return remainingMs;
+}
+
+function rotateSession({ sessionId, session }: ActiveSession, response: Response, remainingMs: number): void {
   sessions.delete(sessionId);
   session.id = randomUUID();
   sessions.set(session.id, session);
@@ -262,8 +287,66 @@ app.get("/auth/session", async (request, response) => {
     ...SESSION_COOKIE_OPTIONS,
     maxAge: remainingMs,
   });
-  response.json({ authenticated: true, signedInWithYandex: session.signedInWithYandex });
-})
+}
+
+app.get("/auth/session", async (request, response) => {
+  const active = await requireSession(request, response);
+  if (!active) return;
+
+  const remainingMs = requireCurrentSession(active, response);
+  if (remainingMs === 0) return;
+
+  rotateSession(active, response, remainingMs);
+  response.json({
+    authenticated: true,
+    signedInWithYandex: active.session.signedInWithYandex,
+    yandexProfileSaved: active.session.yandexProfileSaved,
+  });
+});
+
+app.post("/auth/yandex-profile", async (request, response) => {
+  if (request.get("origin") !== APP_ORIGIN) {
+    response.set("Cache-Control", "no-store").status(403).json({ error: "Invalid request origin" });
+    return;
+  }
+
+  const active = await requireSession(request, response);
+  if (!active) return;
+
+  if (!active.session.signedInWithYandex) {
+    response.status(403).json({ error: "Yandex sign-in required" });
+    return;
+  }
+
+  const profile = await fetchYandexProfile(yandexBrokerTokenUrl, active.session.accessToken)
+    .catch((error: unknown) => {
+      const message =
+        error instanceof Error && /^(Keycloak broker |Yandex profile )/.test(error.message)
+          ? error.message
+          : error instanceof Error ? error.name : "Unknown error";
+
+      console.error("[DEBUG-yandex-profile]", message);
+      return null;
+    });
+  if (!profile) {
+    response.status(502).json({ error: "Could not retrieve Yandex profile" });
+    return;
+  }
+
+  const remainingMs = requireCurrentSession(active, response);
+  if (remainingMs === 0) return;
+
+  try {
+    saveOAuthProfile(profile);
+  } catch {
+    response.status(500).json({ error: "Could not save OAuth profile" });
+    return;
+  }
+
+  active.session.yandexProfileSaved = true;
+  rotateSession(active, response, remainingMs);
+  response.json({ saved: true });
+});
 
 
 app.get("/health", (_request, response) => {

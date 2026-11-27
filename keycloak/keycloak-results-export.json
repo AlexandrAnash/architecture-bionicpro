@@ -254,6 +254,44 @@
         "realmRoles": ["prothetic_user"]
       }
     ],
+    "identityProviders": [
+      {
+        "alias": "yandex",
+        "displayName": "",
+        "providerId": "oauth2",
+        "enabled": true,
+        "trustEmail": false,
+        "storeToken": true,
+        "addReadTokenRoleOnCreate": true,
+        "linkOnly": false,
+        "hideOnLogin": false,
+        "config": {
+          "givenNameClaim": "given_name",
+          "userInfoUrl": "https://login.yandex.ru/info",
+          "acceptsPromptNoneForwardFromClient": "false",
+          "tokenUrl": "https://oauth.yandex.ru/token",
+          "clientId": "${YANDEX_CLIENT_ID}",
+          "showInAccountConsole": "ALWAYS",
+          "fullNameClaim": "name",
+          "userIDClaim": "id",
+          "emailClaim": "email",
+          "userNameClaim": "login",
+          "caseSensitiveOriginalUsername": "false",
+          "familyNameClaim": "family_name",
+          "pkceEnabled": "false",
+          "clientAuthMethod": "client_secret_post",
+          "authorizationUrl": "https://oauth.yandex.ru/authorize",
+          "syncMode": "IMPORT",
+          "clientSecret": "${YANDEX_CLIENT_SECRET}",
+          "requiresShortStateParameter": "false",
+          "allowedClockSkew": "0"
+        },
+        "types": [
+          "USER_AUTHENTICATION",
+          "EXCHANGE_EXTERNAL_TOKEN"
+        ]
+      }
+    ],
     "clients": [
       {
         "clientId": "reports-frontend",
@@ -268,6 +306,25 @@
       },
       {
         "clientId": "bionicpro-auth",
+        "protocolMappers": [
+          {
+            "name": "identity_provider",
+            "protocol": "openid-connect",
+            "protocolMapper": "oidc-usersessionmodel-note-mapper",
+            "consentRequired": false,
+            "config": {
+              "user.session.note": "identity_provider",
+              "introspection.token.claim": "true",
+              "userinfo.token.claim": "true",
+              "id.token.claim": "true",
+              "lightweight.claim": "false",
+              "access.token.claim": "true",
+              "claim.name": "identity_provider",
+              "jsonType.label": "String",
+              "access.tokenResponse.claim": "false"
+            }
+          }
+        ],
         "protocol": "openid-connect",
         "enabled": true,
         "publicClient": false,

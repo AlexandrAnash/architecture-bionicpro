@@ -28,6 +28,8 @@ services:
       KC_DB_PASSWORD: keycloak_password
       BIONICPRO_AUTH_CLIENT_SECRET: "${BIONICPRO_AUTH_CLIENT_SECRET:?Set BIONICPRO_AUTH_CLIENT_SECRET in .env}"
       LDAP_ADMIN_PASSWORD: "${LDAP_ADMIN_PASSWORD:-admin}"
+      YANDEX_CLIENT_ID: "${YANDEX_CLIENT_ID:?Set YANDEX_CLIENT_ID in .env}"
+      YANDEX_CLIENT_SECRET: "${YANDEX_CLIENT_SECRET:?Set YANDEX_CLIENT_SECRET in .env}"
     command: 
       - start-dev
       - --import-realm

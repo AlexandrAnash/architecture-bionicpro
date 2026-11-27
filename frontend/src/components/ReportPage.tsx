@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { useSession } from '../hooks/useSession';
+import { YandexProfileConsent } from './YandexProfileConsent';
 
 const ReportPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { authStatus } = useSession();
+  const { authStatus, showYandexProfileConsent } = useSession();
 
   const downloadReport = async () => {
     if (authStatus !== 'authenticated') {
@@ -52,6 +53,7 @@ const ReportPage: React.FC = () => {
     <div className="flex flex-col items-center justify-center min-h-screen bg-gray-100">
       <div className="p-8 bg-white rounded-lg shadow-md">
         <h1 className="text-2xl font-bold mb-6">Usage Reports</h1>
+        {showYandexProfileConsent && <YandexProfileConsent />}
         
         <button
           onClick={downloadReport}
