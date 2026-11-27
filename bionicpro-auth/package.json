@@ -11,6 +11,7 @@
     "start": "node dist/server.js"
   },
   "dependencies": {
+    "@js-temporal/polyfill": "0.5.1",
     "cookie": "^1.1.1",
     "express": "^5.2.1",
     "openid-client": "^6.9.1"

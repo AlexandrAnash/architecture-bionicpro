@@ -1,0 +1,60 @@
+from datetime import date, timedelta
+from os import environ
+from pathlib import Path
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+import pendulum
+from airflow.decorators import dag, task
+from airflow.operators.python import get_current_context
+
+
+def execute_sql(statement, report_day):
+    parameters = urlencode({"param_report_day": report_day.isoformat(), "wait_end_of_query": 1})
+    request = Request(
+        f"http://clickhouse:8123/?{parameters}",
+        data=statement.encode(),
+        headers={
+            "X-ClickHouse-User": environ["CLICKHOUSE_USER"],
+            "X-ClickHouse-Key": environ["CLICKHOUSE_PASSWORD"],
+        },
+    )
+    with urlopen(request, timeout=300) as response:
+        response.read()
+
+
+@dag(
+    schedule="0 1 * * *",
+    start_date=pendulum.datetime(2024, 1, 1, tz="UTC"),
+    catchup=False,
+    max_active_runs=1,
+    default_args={"retries": 2, "retry_delay": timedelta(minutes=1)},
+)
+def daily_prosthesis_usage():
+    @task
+    def publish_day():
+        context = get_current_context()
+        interval_end = context["data_interval_end"].in_timezone("UTC")
+        report_day = interval_end.date() - timedelta(days=1)
+        requested_day = (context["dag_run"].conf or {}).get("report_day")
+        if requested_day is not None:
+            report_day = date.fromisoformat(requested_day)
+            if report_day >= pendulum.now("UTC").date():
+                raise ValueError("Only complete UTC days can be published")
+        partition = report_day.strftime("%Y%m%d")
+        clear_stage = f"ALTER TABLE reporting.event_stage DROP PARTITION {partition}"
+        load_day = (Path(__file__).parent / "sql" / "load_day.sql").read_text()
+
+        execute_sql(clear_stage, report_day)
+        execute_sql(load_day, report_day)
+        execute_sql(
+            f"ALTER TABLE reporting.event_batch REPLACE PARTITION {partition} "
+            "FROM reporting.event_stage",
+            report_day,
+        )
+        execute_sql(clear_stage, report_day)
+
+    publish_day()
+
+
+daily_prosthesis_usage()

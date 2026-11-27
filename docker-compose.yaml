@@ -54,6 +54,17 @@ services:
       - oauth_data:/app/data
     depends_on:
       - keycloak
+    networks: [default, reports_private]
+  reports-api:
+    build: ./bionicpro-auth
+    command: ["node", "dist/reports-api.js"]
+    environment:
+      CLICKHOUSE_USER: reports_etl
+      CLICKHOUSE_PASSWORD: reports_etl
+    networks: [reports_private]
+    depends_on:
+      clickhouse:
+        condition: service_healthy
   frontend:
     build:
       context: ./frontend
@@ -93,5 +104,59 @@ services:
     ports:
       - "389:389"
       - "636:636"
+  report-sources:
+    image: postgres:14
+    environment:
+      POSTGRES_DB: reports
+      POSTGRES_USER: reports_admin
+      POSTGRES_PASSWORD: reports_admin
+    volumes:
+      - report_sources_data:/var/lib/postgresql/data
+      - ./airflow/sql/source-reports.sql:/docker-entrypoint-initdb.d/20-reporting.sql:ro
+      - ./airflow/sql/init-sources.sql:/docker-entrypoint-initdb.d/10-sources.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "reports_admin", "-d", "reports"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  clickhouse:
+    networks: [default, reports_private]
+    image: clickhouse/clickhouse-server:25.8
+    environment:
+      CLICKHOUSE_USER: reports_etl
+      CLICKHOUSE_PASSWORD: reports_etl
+    volumes:
+      - reporting_data:/var/lib/clickhouse
+      - ./airflow/sql/init-clickhouse.sql:/docker-entrypoint-initdb.d/10-reporting.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse-client --user \"$$CLICKHOUSE_USER\" --password \"$$CLICKHOUSE_PASSWORD\" --query 'SELECT 1 FROM reporting.daily_usage LIMIT 0'"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  airflow:
+    image: apache/airflow:2.10.5-python3.11
+    command: standalone
+    environment:
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+      CLICKHOUSE_USER: reports_etl
+      CLICKHOUSE_PASSWORD: reports_etl
+    volumes:
+      - airflow_data:/opt/airflow
+      - ./airflow/dags:/opt/airflow/dags:ro
+    ports:
+      - "127.0.0.1:8082:8080"
+    depends_on:
+      report-sources:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
 volumes:
+  report_sources_data:
+  reporting_data:
+  airflow_data:
   oauth_data:
+
+networks:
+  reports_private:
+    internal: true

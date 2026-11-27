@@ -64,6 +64,7 @@ const keycloak = await oidc.discovery(
 
 
 type Session = {
+  subject: string;
   id: string;
   signedInWithYandex: boolean;
   yandexProfileSaved: boolean;
@@ -190,7 +191,9 @@ app.get("/auth/callback", async (request, response) => {
       expectedNonce: attempt.nonce,
       pkceCodeVerifier: attempt.codeVerifier,
     });
-    const signedInWithYandex = tokens.claims()?.identity_provider === "yandex";
+    const claims = tokens.claims();
+    if (!claims?.sub) throw new Error("Missing subject in ID token");
+    const signedInWithYandex = claims.identity_provider === "yandex";
 
     if (!tokens.refresh_token || !tokens.expires_in) {
       response.status(502).json({ error: "Incomplete token response" });
@@ -200,6 +203,7 @@ app.get("/auth/callback", async (request, response) => {
     const now = Date.now();
 
     const session: Session = {
+      subject: claims.sub,
       id: randomUUID(),
       signedInWithYandex,
       yandexProfileSaved: false,
@@ -348,6 +352,27 @@ app.post("/auth/yandex-profile", async (request, response) => {
   response.json({ saved: true });
 });
 
+
+app.get("/reports", async (request, response) => {
+  const active = await requireSession(request, response);
+  if (!active) return;
+
+  const target = new URL("http://reports-api:8000/reports");
+  target.search = new URL(request.originalUrl, APP_ORIGIN).search;
+  try {
+    const report = await fetch(target, {
+      headers: { "X-Authenticated-Subject": active.session.subject },
+      signal: AbortSignal.timeout(25_000),
+    });
+    const body = await report.json();
+    const remainingMs = requireCurrentSession(active, response);
+    if (!remainingMs) return;
+    rotateSession(active, response, remainingMs);
+    response.status(report.status).json(body);
+  } catch {
+    response.status(503).json({ error: "Сервис отчётов недоступен." });
+  }
+});
 
 app.get("/health", (_request, response) => {
   response.json({ status: "ok" });

@@ -3,33 +3,41 @@ import { useSession } from '../hooks/useSession';
 import { YandexProfileConsent } from './YandexProfileConsent';
 
 const ReportPage: React.FC = () => {
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { authStatus, showYandexProfileConsent } = useSession();
 
-  const downloadReport = async () => {
-    if (authStatus !== 'authenticated') {
-      setError('Not authenticated');
+  async function downloadReport(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const start = new Date(from);
+    const end = new Date(to);
+    if (!(start < end)) {
+      setError('Конец периода должен быть позже начала.');
       return;
     }
-
+    setLoading(true);
+    setError(null);
     try {
-      setLoading(true);
-      setError(null);
-
-      const response = await fetch(`${process.env.REACT_APP_API_URL}/reports`, {
-        headers: {
-          // 'Authorization': `Bearer ${keycloak.token}`
-        }
-      });
-
-      
+      const params = new URLSearchParams({ from: start.toISOString(), to: end.toISOString() });
+      const response = await fetch('/reports?' + params);
+      if (!response.ok) {
+        const body = await response.json();
+        throw new Error(body.error ?? 'Не удалось получить отчёт.');
+      }
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'prosthesis-report.json';
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'An error occurred');
+      setError(err instanceof Error ? err.message : 'Не удалось получить отчёт.');
     } finally {
       setLoading(false);
     }
-  };
+  }
 
   if (authStatus === 'loading') {
     return <div>Loading...</div>;
@@ -55,15 +63,21 @@ const ReportPage: React.FC = () => {
         <h1 className="text-2xl font-bold mb-6">Usage Reports</h1>
         {showYandexProfileConsent && <YandexProfileConsent />}
         
-        <button
-          onClick={downloadReport}
-          disabled={loading}
-          className={`px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600 ${
-            loading ? 'opacity-50 cursor-not-allowed' : ''
-          }`}
-        >
-          {loading ? 'Generating Report...' : 'Download Report'}
-        </button>
+        <form onSubmit={downloadReport} className="flex flex-col gap-3">
+          <p>Часовой пояс: {Intl.DateTimeFormat().resolvedOptions().timeZone}</p>
+          <label>Начало периода
+            <input required type="datetime-local" step="1" value={from}
+              onChange={event => setFrom(event.target.value)} />
+          </label>
+          <label>Конец периода (исключая)
+            <input required type="datetime-local" step="1" value={to}
+              onChange={event => setTo(event.target.value)} />
+          </label>
+          <button type="submit" disabled={loading}
+            className="px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600 disabled:opacity-50">
+            {loading ? 'Готовим отчёт…' : 'Скачать отчёт'}
+          </button>
+        </form>
 
         {error && (
           <div className="mt-4 p-4 bg-red-100 text-red-700 rounded">

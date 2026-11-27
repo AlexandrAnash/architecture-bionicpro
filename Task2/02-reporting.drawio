@@ -1,0 +1,90 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="reporting" name="Отчётность BionicPRO">
+    <mxGraphModel dx="1334" dy="830" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1420" pageHeight="920" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" parent="1" style="text;align=left;verticalAlign=middle;fontStyle=1;fontColor=#18324B;fontSize=26;html=1;whiteSpace=wrap;fontFamily=Helvetica;" value="BionicPRO · Отчеты о работе протеза" vertex="1">
+          <mxGeometry height="40" width="820" x="45" y="25" as="geometry" />
+        </mxCell>
+        <mxCell id="prep" parent="1" style="text;align=left;verticalAlign=middle;fontStyle=1;fontColor=#18324B;fontSize=19;html=1;whiteSpace=wrap;fontFamily=Helvetica;" value="Подготовка витрины по расписанию" vertex="1">
+          <mxGeometry height="40" width="670" x="45" y="95" as="geometry" />
+        </mxCell>
+        <mxCell id="read" parent="1" style="text;align=left;verticalAlign=middle;fontStyle=1;fontColor=#18324B;fontSize=19;html=1;whiteSpace=wrap;fontFamily=Helvetica;" value="Получение отче&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(24, 50, 75), rgb(178, 201, 222));&quot;&gt;та по запросу пилота&lt;/span&gt;" vertex="1">
+          <mxGeometry height="40" width="670" x="45" y="470" as="geometry" />
+        </mxCell>
+        <mxCell id="crm" parent="1" style="shape=cylinder3;boundedLbl=1;size=12;fillColor=#E5F3EF;strokeColor=#468573;fontColor=#18324B;fontSize=16;spacing=9;html=1;whiteSpace=wrap;fontFamily=Helvetica;" value="&lt;b&gt;CRM DB&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:13px&quot;&gt;Клиенты и привязка протезов&lt;/font&gt;" vertex="1">
+          <mxGeometry height="100" width="220" x="80" y="165" as="geometry" />
+        </mxCell>
+        <mxCell id="telemetry" parent="1" style="shape=cylinder3;boundedLbl=1;size=12;fillColor=#E5F3EF;strokeColor=#468573;fontColor=#18324B;fontSize=16;spacing=9;html=1;whiteSpace=wrap;fontFamily=Helvetica;" value="&lt;b&gt;База данных&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:13px&quot;&gt;PostgreSQL · телеметрия протезов&lt;/font&gt;" vertex="1">
+          <mxGeometry height="100" width="220" x="80" y="315" as="geometry" />
+        </mxCell>
+        <mxCell id="etl" parent="1" style="rounded=1;arcSize=12;fillColor=#EAF2FA;strokeColor=#507AA1;fontColor=#18324B;fontSize=16;spacing=9;html=1;whiteSpace=wrap;fontFamily=Helvetica;" value="&lt;b&gt;Apache Airflow&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:13px&quot;&gt;Связывает показания с клиентами и публикует обработанные сутки&lt;/font&gt;" vertex="1">
+          <mxGeometry height="100" width="220" x="580" y="238" as="geometry" />
+        </mxCell>
+        <mxCell id="mart" parent="1" style="shape=cylinder3;boundedLbl=1;size=12;fillColor=#E5F3EF;strokeColor=#468573;fontColor=#18324B;fontSize=16;spacing=9;html=1;whiteSpace=wrap;fontFamily=Helvetica;" value="&lt;b&gt;ClickHouse&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:13px&quot;&gt;Витрина отчетов по клиентам за обработанные периоды&lt;/font&gt;" vertex="1">
+          <mxGeometry height="100" width="220" x="1110" y="238" as="geometry" />
+        </mxCell>
+        <mxCell id="pilot" parent="1" style="rounded=1;arcSize=12;fillColor=#F1EDF8;strokeColor=#8374A7;fontColor=#18324B;fontSize=16;spacing=9;html=1;whiteSpace=wrap;fontFamily=Helvetica;" value="&lt;b&gt;Пилот протеза&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:13px&quot;&gt;Выбирает период отчета&lt;/font&gt;" vertex="1">
+          <mxGeometry height="100" width="220" x="45" y="565" as="geometry" />
+        </mxCell>
+        <mxCell id="app" parent="1" style="rounded=1;arcSize=12;fillColor=#EAF2FA;strokeColor=#507AA1;fontColor=#18324B;fontSize=16;spacing=9;html=1;whiteSpace=wrap;fontFamily=Helvetica;" value="&lt;b&gt;Приложение для донастройки протеза&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:13px&quot;&gt;Запрашивает и показывает отчет&lt;/font&gt;" vertex="1">
+          <mxGeometry height="100" width="220" x="400" y="565" as="geometry" />
+        </mxCell>
+        <mxCell id="api" parent="1" style="rounded=1;arcSize=12;fillColor=#EAF2FA;strokeColor=#507AA1;fontColor=#18324B;fontSize=16;spacing=9;html=1;whiteSpace=wrap;fontFamily=Helvetica;" value="&lt;b&gt;API BionicPRO&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:13px&quot;&gt;Определяет клиента по проверенной сессии и возвращает его отчет&lt;/font&gt;" vertex="1">
+          <mxGeometry height="100" width="220" x="835" y="565" as="geometry" />
+        </mxCell>
+        <mxCell id="owners" edge="1" parent="1" source="crm" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#526D82;fontColor=#233E52;fontSize=13;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;entryX=0;entryY=0.25;" target="etl" value="Клиент и протез">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint y="-16" as="offset" />
+            <Array as="points">
+              <mxPoint x="465" y="215" />
+              <mxPoint x="465" y="263" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="events" edge="1" parent="1" source="telemetry" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#526D82;fontColor=#233E52;fontSize=13;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;entryX=0;entryY=0.75;" target="etl" value="Показания за период">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint y="16" as="offset" />
+            <Array as="points">
+              <mxPoint x="465" y="365" />
+              <mxPoint x="465" y="313" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="write" edge="1" parent="1" source="etl" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#526D82;fontColor=#233E52;fontSize=13;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" target="mart" value="Показания с временем и владельцем">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint y="-16" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="use" edge="1" parent="1" source="pilot" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#526D82;fontColor=#233E52;fontSize=13;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" target="app" value="Период">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint y="-16" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="request" edge="1" parent="1" source="app" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#526D82;fontColor=#233E52;fontSize=13;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" target="api" value="GET /reports&lt;br&gt;Сессия и период">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint y="-22" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="select" edge="1" parent="1" source="api" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#526D82;fontColor=#233E52;fontSize=13;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;entryX=0.5;entryY=1;" target="mart" value="Чтение по клиенту&lt;br&gt;и периоду">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+            <Array as="points">
+              <mxPoint x="1220" y="615" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="chip" parent="1" vertex="1" style="rounded=1;arcSize=12;html=1;whiteSpace=wrap;fillColor=#EAF2FA;strokeColor=#507AA1;fontColor=#18324B;fontSize=16;" value="&lt;b&gt;Бионический протез&lt;/b&gt;&lt;br&gt;Программа в чипе ESP32">
+          <mxGeometry x="400" y="755" width="220" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="send-telemetry" edge="1" parent="1" source="chip" target="api" value="Телеметрия по 4G" style="edgeStyle=orthogonalEdgeStyle;rounded=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#526D82;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;entryX=0.5;entryY=1;">
+          <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="945" y="800" /></Array></mxGeometry>
+        </mxCell>
+        <mxCell id="store-telemetry" edge="1" parent="1" source="api" target="telemetry" value="Запись показаний протеза" style="edgeStyle=orthogonalEdgeStyle;rounded=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#526D82;labelBackgroundColor=#FFFFFF;exitX=0.25;exitY=0;entryX=0.5;entryY=1;">
+          <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="890" y="445" /><mxPoint x="190" y="445" /></Array></mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
