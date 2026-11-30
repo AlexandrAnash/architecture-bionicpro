@@ -21,4 +21,6 @@ FROM telemetry.readings;
 CREATE INDEX IF NOT EXISTS readings_utc_day ON telemetry.readings
     (((recorded_at AT TIME ZONE 'UTC')::date));
 
+CREATE INDEX IF NOT EXISTS prostheses_client_lookup ON crm.prostheses (client_id, prosthesis_id);
+
 GRANT SELECT ON crm.client_identities, telemetry.report_readings TO reports_reader;

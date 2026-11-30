@@ -25,21 +25,27 @@ const ownerQuery = `
   SELECT client_id FROM crm.client_identities
   WHERE keycloak_sub = $1
 `;
-const publishedDaysQuery = `
-  SELECT revision FROM reporting.published_days
-  WHERE report_day BETWEEN $1 AND $2
-  ORDER BY report_day
+const reportMetadataQuery = `
+  SELECT ARRAY(
+    SELECT revision::text FROM reporting.published_days
+    WHERE report_day BETWEEN $1 AND $2
+    ORDER BY report_day
+  ) AS revisions, ARRAY(
+    SELECT prosthesis_id FROM crm.prostheses
+    WHERE client_id = $3
+  ) AS prostheses
 `;
 const usageQuery = `
-  SELECT report_date AS date, is_day_marker, prosthesis_id AS prosthesisId, count() AS readingCount
-  FROM reporting.event_batch
-  WHERE report_date BETWEEN {firstDay:Date} AND {lastDay:Date}
-    AND (is_day_marker = 1 OR (
-      client_id = {client:String}
-      AND recorded_at >= parseDateTime64BestEffort({start:String}, 6, 'UTC')
-      AND recorded_at < parseDateTime64BestEffort({end:String}, 6, 'UTC')
-    ))
-  GROUP BY report_date, is_day_marker, prosthesis_id
+  SELECT report_date AS date, row_kind, prosthesis_id AS prosthesisId, revision,
+         count() AS readingCount
+  FROM reporting.report_events
+  WHERE (row_kind = 'owner' AND client_id = {client:String})
+     OR (row_kind = 'day' AND report_date BETWEEN {firstDay:Date} AND {lastDay:Date})
+     OR (row_kind = 'reading' AND client_id = {client:String}
+         AND report_date BETWEEN {firstDay:Date} AND {lastDay:Date}
+         AND recorded_at >= parseDateTime64BestEffort({start:String}, 6, 'UTC')
+         AND recorded_at < parseDateTime64BestEffort({end:String}, 6, 'UTC'))
+  GROUP BY report_date, row_kind, prosthesis_id, revision
   ORDER BY report_date, prosthesis_id
 `;
 
@@ -63,8 +69,15 @@ async function queryRowsClickHouse<T>(sql: string, parameters: Record<string, st
   return data;
 }
 
-type UsageRow = { date: string; is_day_marker: number; prosthesisId: string; readingCount: string };
+type UsageRow = {
+  date: string;
+  row_kind: "owner" | "day" | "reading";
+  prosthesisId: string;
+  revision: string;
+  readingCount: string;
+};
 type ReportPeriod = NonNullable<ReturnType<typeof reportPeriod>>;
+type ReportMetadata = { revisions: string[]; prostheses: string[] };
 
 async function findReportOwner(subject: string): Promise<string | undefined> {
   const { rows: [owner] } = await reportSources.query<{ client_id: string }>(ownerQuery, [subject]);
@@ -72,19 +85,26 @@ async function findReportOwner(subject: string): Promise<string | undefined> {
   return owner?.client_id;
 }
 
-async function reportFilename(clientId: string, period: ReportPeriod): Promise<string | undefined> {
-  const { rows } = await reportSources.query<{ revision: string }>(publishedDaysQuery, [
+async function resolveReport(clientId: string, period: ReportPeriod) {
+  const { rows: [metadata] } = await reportSources.query<ReportMetadata>(reportMetadataQuery, [
     period.firstDay,
     period.lastDay,
+    clientId,
   ]);
-  console.log('reportFilename rows', rows)
-  if (rows.length !== period.dayCount) return;
-
-  const revisions = rows.map(day => day.revision);
+  if (metadata.revisions.length !== period.dayCount) return;
+  const { revisions, prostheses } = metadata;
+  prostheses.sort();
   const reportId = createHash("sha256")
-    .update(JSON.stringify(["json-v1", clientId, period.start, period.end, revisions]))
+    .update(JSON.stringify(["json-v2", clientId, period.start, period.end, revisions, prostheses]))
     .digest("hex");
-  return `${reportId}.json`;
+  return { filename: `${reportId}.json`, revisions, prostheses };
+}
+
+function matchesReportMetadata(rows: UsageRow[], expected: ReportMetadata): boolean {
+  const revisions = rows.filter(row => row.row_kind === "day").map(row => row.revision);
+  const prostheses = rows.filter(row => row.row_kind === "owner").map(row => row.prosthesisId).sort();
+  return JSON.stringify(revisions) === JSON.stringify(expected.revisions)
+    && JSON.stringify(prostheses) === JSON.stringify(expected.prostheses);
 }
 
 function reportDownloadUrl(filename: string, period: ReportPeriod): string {
@@ -141,12 +161,13 @@ api.get("/reports", async (req, res) => {
       res.status(403).json({ error: "Учётная запись не связана с клиентом CRM." });
       return;
     }
-    const filename = await reportFilename(clientId, period);
-    console.log('filename', filename)
-    if (!filename) {
+    const expected = await resolveReport(clientId, period);
+    if (!expected) {
       res.status(409).json({ error: "Airflow ещё не обработал весь выбранный период." });
       return;
     }
+    const { filename } = expected;
+    console.log('filename', filename)
     const downloadUrl = reportDownloadUrl(filename, period);
     if (await reportExists(filename)) {
       res.set("X-Report-Cache", "HIT").json({ downloadUrl });
@@ -154,19 +175,17 @@ api.get("/reports", async (req, res) => {
     }
 
     const rows = await queryRowsClickHouse<UsageRow>(usageQuery, {
-      firstDay: 
-      period.firstDay, 
+      firstDay: period.firstDay,
       lastDay: period.lastDay,
-      start: period.start, 
-      end: period.end, 
+      start: period.start,
+      end: period.end,
       client: clientId,
     });
-    const days = rows.filter(row => row.is_day_marker === 1);
-    if (days.length !== period.dayCount || await reportFilename(clientId, period) !== filename) {
+    if (!matchesReportMetadata(rows, expected) || (await resolveReport(clientId, period))?.filename !== filename) {
       res.status(409).json({ error: "Данные за выбранный период обновляются. Повторите запрос." });
       return;
     }
-    const items = rows.filter(row => row.is_day_marker === 0)
+    const items = rows.filter(row => row.row_kind === "reading")
       .map(row => ({ date: row.date, prosthesisId: row.prosthesisId, readingCount: Number(row.readingCount) }));
     const report = { from: period.start, to: period.end, items };
     const body = JSON.stringify(report);
@@ -196,8 +215,8 @@ api.get("/report-access/:filename", async (req, res) => {
   }
   try {
     const clientId = await findReportOwner(subject);
-    const currentFilename = clientId && await reportFilename(clientId, period);
-    res.sendStatus(currentFilename === req.params.filename ? 204 : 403);
+    const current = clientId ? await resolveReport(clientId, period) : undefined;
+    res.sendStatus(current?.filename === req.params.filename ? 204 : 403);
   } catch {
     res.sendStatus(503);
   }

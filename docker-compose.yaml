@@ -168,10 +168,12 @@ services:
       POSTGRES_DB: reports
       POSTGRES_USER: reports_admin
       POSTGRES_PASSWORD: reports_admin
+      CRM_REPLICATOR_PASSWORD: "${CRM_REPLICATOR_PASSWORD:?Set CRM_REPLICATOR_PASSWORD in .env}"
     volumes:
       - report_sources_data:/var/lib/postgresql/data
       - ./airflow/sql/source-reports.sql:/docker-entrypoint-initdb.d/20-reporting.sql:ro
       - ./airflow/sql/init-sources.sql:/docker-entrypoint-initdb.d/10-sources.sql:ro
+      - ./debezium/init-postgres.sql:/docker-entrypoint-initdb.d/30-crm-cdc.sql:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "reports_admin", "-d", "reports"]
       interval: 5s
@@ -186,6 +188,8 @@ services:
     volumes:
       - reporting_data:/var/lib/clickhouse
       - ./airflow/sql/init-clickhouse.sql:/docker-entrypoint-initdb.d/10-reporting.sql:ro
+      - ./clickhouse/01-crm-cdc.sql:/docker-entrypoint-initdb.d/20-crm-cdc.sql:ro
+      - ./clickhouse/02-reporting-cdc.sql:/docker-entrypoint-initdb.d/30-reporting-cdc.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "clickhouse-client --user \"$$CLICKHOUSE_USER\" --password \"$$CLICKHOUSE_PASSWORD\" --query 'SELECT 1 FROM reporting.daily_usage LIMIT 0'"]
       interval: 5s
