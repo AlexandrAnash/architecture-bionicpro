@@ -2,9 +2,17 @@ import React, { useState } from 'react';
 import { useSession } from '../hooks/useSession';
 import { YandexProfileConsent } from './YandexProfileConsent';
 
+async function fetchReport(path: string): Promise<Response> {
+  const response = await fetch(path);
+  if (response.ok) return response;
+
+  const body = await response.json().catch(() => null) as { error?: string } | null;
+  throw new Error(body?.error ?? 'Не удалось получить отчёт.');
+}
+
 const ReportPage: React.FC = () => {
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  const [from, setFrom] = useState('2026-11-26T03:00');
+  const [to, setTo] = useState('2026-11-27T03:00');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { authStatus, showYandexProfileConsent } = useSession();
@@ -21,12 +29,10 @@ const ReportPage: React.FC = () => {
     setError(null);
     try {
       const params = new URLSearchParams({ from: start.toISOString(), to: end.toISOString() });
-      const response = await fetch('/reports?' + params);
-      if (!response.ok) {
-        const body = await response.json();
-        throw new Error(body.error ?? 'Не удалось получить отчёт.');
-      }
-      const url = URL.createObjectURL(await response.blob());
+      const response = await fetchReport('/reports?' + params);
+      const { downloadUrl } = await response.json() as { downloadUrl: string };
+      const file = await fetchReport(downloadUrl);
+      const url = URL.createObjectURL(await file.blob());
       const link = document.createElement('a');
       link.href = url;
       link.download = 'prosthesis-report.json';
@@ -66,11 +72,11 @@ const ReportPage: React.FC = () => {
         <form onSubmit={downloadReport} className="flex flex-col gap-3">
           <p>Часовой пояс: {Intl.DateTimeFormat().resolvedOptions().timeZone}</p>
           <label>Начало периода
-            <input required type="datetime-local" step="1" value={from}
+            <input required type="datetime-local" step="1" defaultValue={'2026-11-26T03:00'} value={from}
               onChange={event => setFrom(event.target.value)} />
           </label>
           <label>Конец периода (исключая)
-            <input required type="datetime-local" step="1" value={to}
+            <input required type="datetime-local" defaultValue={'2026-11-27T03:00'} step="1" value={to}
               onChange={event => setTo(event.target.value)} />
           </label>
           <button type="submit" disabled={loading}

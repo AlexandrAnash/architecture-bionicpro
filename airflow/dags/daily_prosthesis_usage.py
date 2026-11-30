@@ -1,3 +1,4 @@
+from contextlib import closing
 from datetime import date, timedelta
 from os import environ
 from pathlib import Path
@@ -5,6 +6,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 import pendulum
+import psycopg2
 from airflow.decorators import dag, task
 from airflow.operators.python import get_current_context
 
@@ -21,6 +23,26 @@ def execute_sql(statement, report_day):
     )
     with urlopen(request, timeout=300) as response:
         response.read()
+
+
+def publish_partition(report_day, partition):
+    with closing(psycopg2.connect(environ["REPORT_SOURCES_DSN"], connect_timeout=5)) as connection:
+        # Hide the previous revision before changing its data in ClickHouse.
+        with connection, connection.cursor() as cursor:
+            cursor.execute(
+                "DELETE FROM reporting.published_days WHERE report_day = %s",
+                (report_day,),
+            )
+        execute_sql(
+            f"ALTER TABLE reporting.event_batch REPLACE PARTITION {partition} "
+            "FROM reporting.event_stage",
+            report_day,
+        )
+        with connection, connection.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO reporting.published_days (report_day) VALUES (%s)",
+                (report_day,),
+            )
 
 
 @dag(
@@ -47,11 +69,7 @@ def daily_prosthesis_usage():
 
         execute_sql(clear_stage, report_day)
         execute_sql(load_day, report_day)
-        execute_sql(
-            f"ALTER TABLE reporting.event_batch REPLACE PARTITION {partition} "
-            "FROM reporting.event_stage",
-            report_day,
-        )
+        publish_partition(report_day, partition)
         execute_sql(clear_stage, report_day)
 
     publish_day()

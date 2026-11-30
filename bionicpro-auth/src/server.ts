@@ -354,6 +354,8 @@ app.post("/auth/yandex-profile", async (request, response) => {
 
 
 app.get("/reports", async (request, response) => {
+  console.log('SERVER /reports')
+  response.set("Cache-Control", "private, no-store");
   const active = await requireSession(request, response);
   if (!active) return;
 
@@ -368,7 +370,52 @@ app.get("/reports", async (request, response) => {
     const remainingMs = requireCurrentSession(active, response);
     if (!remainingMs) return;
     rotateSession(active, response, remainingMs);
+    const reportCache = report.headers.get("X-Report-Cache");
+    if (reportCache) response.set("X-Report-Cache", reportCache);
     response.status(report.status).json(body);
+  } catch {
+    response.status(503).json({ error: "Сервис отчётов недоступен." });
+  }
+});
+
+app.get("/report-files/:filename", async (request, response) => {
+  response.set("Cache-Control", "private, no-store");
+  const active = await requireSession(request, response);
+  if (!active) return;
+
+  const filename = encodeURIComponent(request.params.filename);
+  const accessUrl = new URL(`http://reports-api:8000/report-access/${filename}`);
+  accessUrl.search = new URL(request.originalUrl, APP_ORIGIN).search;
+
+  try {
+    const access = await fetch(accessUrl, {
+      headers: { "X-Authenticated-Subject": active.session.subject },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (access.status !== 204) {
+      response.status(access.status).json({
+        error: "Не удалось проверить доступ к отчёту. Запросите новую ссылку.",
+      });
+      return;
+    }
+
+    const file = await fetch(`http://reports-cdn:8080/report-objects/${filename}`, {
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!file.ok) {
+      response.status(file.status === 404 ? 404 : 503).json({
+        error: "Файл отчёта недоступен. Запросите новую ссылку.",
+      });
+      return;
+    }
+
+    const body = await file.text();
+    const remainingMs = requireCurrentSession(active, response);
+    if (!remainingMs) return;
+    rotateSession(active, response, remainingMs);
+    const cdnCache = file.headers.get("X-CDN-Cache");
+    if (cdnCache) response.set("X-CDN-Cache", cdnCache);
+    response.attachment("prosthesis-report.json").send(body);
   } catch {
     response.status(503).json({ error: "Сервис отчётов недоступен." });
   }

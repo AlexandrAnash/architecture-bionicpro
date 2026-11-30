@@ -1,11 +1,34 @@
+import { createHash } from "node:crypto";
+import {
+  GetObjectCommand, HeadObjectCommand, NoSuchKey, PutObjectCommand, S3Client, S3ServiceException,
+} from "@aws-sdk/client-s3";
 import express from "express";
+import { Pool } from "pg";
 import { reportPeriod } from "./report-period.js";
 
 const api = express();
+const REPORT_STORAGE_TIMEOUT_MS = 5_000;
+const REPORT_SOURCES_TIMEOUT_MS = 5_000;
+const reportSources = new Pool({
+  connectionString: process.env.REPORT_SOURCES_DSN,
+  connectionTimeoutMillis: REPORT_SOURCES_TIMEOUT_MS,
+  statement_timeout: REPORT_SOURCES_TIMEOUT_MS,
+});
+reportSources.on("error", error => {
+  console.error("Report sources connection failed:", error.message);
+});
+const s3 = new S3Client({
+  endpoint: process.env.S3_ENDPOINT,
+  forcePathStyle: true,
+});
 const ownerQuery = `
-  SELECT client_id FROM postgresql('report-sources:5432', 'reports', 'client_identities',
-                                   'reports_reader', 'reports_reader', 'crm')
-  WHERE keycloak_sub = {subject:String}
+  SELECT client_id FROM crm.client_identities
+  WHERE keycloak_sub = $1
+`;
+const publishedDaysQuery = `
+  SELECT revision FROM reporting.published_days
+  WHERE report_day BETWEEN $1 AND $2
+  ORDER BY report_day
 `;
 const usageQuery = `
   SELECT report_date AS date, is_day_marker, prosthesis_id AS prosthesisId, count() AS readingCount
@@ -20,7 +43,7 @@ const usageQuery = `
   ORDER BY report_date, prosthesis_id
 `;
 
-async function queryRows<T>(sql: string, parameters: Record<string, string>): Promise<T[]> {
+async function queryRowsClickHouse<T>(sql: string, parameters: Record<string, string>): Promise<T[]> {
   const url = new URL("http://clickhouse:8123");
   url.searchParams.set("wait_end_of_query", "1");
   for (const [key, value] of Object.entries(parameters)) {
@@ -41,9 +64,66 @@ async function queryRows<T>(sql: string, parameters: Record<string, string>): Pr
 }
 
 type UsageRow = { date: string; is_day_marker: number; prosthesisId: string; readingCount: string };
+type ReportPeriod = NonNullable<ReturnType<typeof reportPeriod>>;
+
+async function findReportOwner(subject: string): Promise<string | undefined> {
+  const { rows: [owner] } = await reportSources.query<{ client_id: string }>(ownerQuery, [subject]);
+  console.log('owner', owner)
+  return owner?.client_id;
+}
+
+async function reportFilename(clientId: string, period: ReportPeriod): Promise<string | undefined> {
+  const { rows } = await reportSources.query<{ revision: string }>(publishedDaysQuery, [
+    period.firstDay,
+    period.lastDay,
+  ]);
+  console.log('reportFilename rows', rows)
+  if (rows.length !== period.dayCount) return;
+
+  const revisions = rows.map(day => day.revision);
+  const reportId = createHash("sha256")
+    .update(JSON.stringify(["json-v1", clientId, period.start, period.end, revisions]))
+    .digest("hex");
+  return `${reportId}.json`;
+}
+
+function reportDownloadUrl(filename: string, period: ReportPeriod): string {
+  const query = new URLSearchParams({ from: period.start, to: period.end });
+  return `/report-files/${filename}?${query}`;
+}
+
+async function reportExists(filename: string): Promise<boolean> {
+  try {
+    await s3.send(new HeadObjectCommand({
+      Bucket: process.env.S3_BUCKET,
+      Key: `reports/${filename}`,
+    }), { abortSignal: AbortSignal.timeout(REPORT_STORAGE_TIMEOUT_MS) });
+    return true;
+  } catch (error) {
+    if (error instanceof S3ServiceException && error.$metadata.httpStatusCode === 404) return false;
+    throw error;
+  }
+}
+
+async function readStoredReport(filename: string): Promise<string | undefined> {
+  try {
+    const { Body } = await s3.send(new GetObjectCommand({
+      Bucket: process.env.S3_BUCKET,
+      Key: `reports/${filename}`,
+    }), { abortSignal: AbortSignal.timeout(REPORT_STORAGE_TIMEOUT_MS) });
+    if (!Body) throw new Error("Stored report has no body");
+    return await Body.transformToString();
+  } catch (error) {
+    if (error instanceof NoSuchKey) return;
+    throw error;
+  }
+}
 
 api.get("/reports", async (req, res) => {
+  console.log('reports-api /reports')
+
   const subject = req.get("X-Authenticated-Subject");
+  console.log('subject', subject)
   if (!subject) {
     res.sendStatus(401);
     return;
@@ -55,25 +135,89 @@ api.get("/reports", async (req, res) => {
     return;
   }
   try {
-    const [owner] = await queryRows<{ client_id: string }>(ownerQuery, { subject });
-    if (!owner) {
+    const clientId = await findReportOwner(subject);
+    console.log('clientId', clientId)
+    if (!clientId) {
       res.status(403).json({ error: "Учётная запись не связана с клиентом CRM." });
       return;
     }
-    const rows = await queryRows<UsageRow>(usageQuery, {
-      firstDay: period.firstDay, lastDay: period.lastDay,
-      start: period.start, end: period.end, client: owner.client_id,
+    const filename = await reportFilename(clientId, period);
+    console.log('filename', filename)
+    if (!filename) {
+      res.status(409).json({ error: "Airflow ещё не обработал весь выбранный период." });
+      return;
+    }
+    const downloadUrl = reportDownloadUrl(filename, period);
+    if (await reportExists(filename)) {
+      res.set("X-Report-Cache", "HIT").json({ downloadUrl });
+      return;
+    }
+
+    const rows = await queryRowsClickHouse<UsageRow>(usageQuery, {
+      firstDay: 
+      period.firstDay, 
+      lastDay: period.lastDay,
+      start: period.start, 
+      end: period.end, 
+      client: clientId,
     });
     const days = rows.filter(row => row.is_day_marker === 1);
-    if (days.length !== period.dayCount) {
-      res.status(409).json({ error: "Airflow ещё не обработал весь выбранный период." });
+    if (days.length !== period.dayCount || await reportFilename(clientId, period) !== filename) {
+      res.status(409).json({ error: "Данные за выбранный период обновляются. Повторите запрос." });
       return;
     }
     const items = rows.filter(row => row.is_day_marker === 0)
       .map(row => ({ date: row.date, prosthesisId: row.prosthesisId, readingCount: Number(row.readingCount) }));
-    res.json({ from, to, items });
+    const report = { from: period.start, to: period.end, items };
+    const body = JSON.stringify(report);
+    await s3.send(new PutObjectCommand({
+      Bucket: process.env.S3_BUCKET,
+      Key: `reports/${filename}`,
+      Body: body,
+      ContentType: "application/json",
+    }), { abortSignal: AbortSignal.timeout(REPORT_STORAGE_TIMEOUT_MS) });
+
+    res.set("X-Report-Cache", "MISS").json({ downloadUrl });
   } catch {
     res.status(503).json({ error: "Хранилище отчётов недоступно." });
+  }
+});
+
+api.get("/report-access/:filename", async (req, res) => {
+  const subject = req.get("X-Authenticated-Subject");
+  if (!subject) {
+    res.sendStatus(401);
+    return;
+  }
+  const period = reportPeriod(req.query.from, req.query.to);
+  if (!period) {
+    res.sendStatus(400);
+    return;
+  }
+  try {
+    const clientId = await findReportOwner(subject);
+    const currentFilename = clientId && await reportFilename(clientId, period);
+    res.sendStatus(currentFilename === req.params.filename ? 204 : 403);
+  } catch {
+    res.sendStatus(503);
+  }
+});
+
+api.get("/report-objects/:filename", async (req, res) => {
+  const { filename } = req.params;
+  if (!/^[a-f0-9]{64}\.json$/.test(filename)) {
+    res.sendStatus(404);
+    return;
+  }
+  try {
+    const body = await readStoredReport(filename);
+    if (body === undefined) {
+      res.sendStatus(404);
+      return;
+    }
+    res.type("json").send(body);
+  } catch {
+    res.sendStatus(503);
   }
 });
 

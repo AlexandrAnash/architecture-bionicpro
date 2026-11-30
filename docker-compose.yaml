@@ -59,12 +59,27 @@ services:
     build: ./bionicpro-auth
     command: ["node", "dist/reports-api.js"]
     environment:
+      REPORT_SOURCES_DSN: postgresql://reports_reader:reports_reader@report-sources:5432/reports
       CLICKHOUSE_USER: reports_etl
       CLICKHOUSE_PASSWORD: reports_etl
+      S3_ENDPOINT: http://seaweedfs:8333
+      S3_BUCKET: reports
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: reports-access-key
+      AWS_SECRET_ACCESS_KEY: "${REPORTS_S3_SECRET_KEY:?Set REPORTS_S3_SECRET_KEY in .env}"
     networks: [reports_private]
     depends_on:
+      report-sources:
+        condition: service_healthy
       clickhouse:
         condition: service_healthy
+  reports-cdn:
+    image: nginx:alpine
+    volumes:
+      - ./nginx/reports-cdn.conf:/etc/nginx/conf.d/default.conf:ro
+    networks: [reports_private]
+    depends_on:
+      - reports-api
   frontend:
     build:
       context: ./frontend
@@ -106,6 +121,8 @@ services:
       - "636:636"
   report-sources:
     image: postgres:14
+    command: ["postgres", "-c", "wal_level=logical"]
+    networks: [default, reports_private]
     environment:
       POSTGRES_DB: reports
       POSTGRES_USER: reports_admin
@@ -139,6 +156,7 @@ services:
     environment:
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
       AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+      REPORT_SOURCES_DSN: postgresql://reports_admin:reports_admin@report-sources:5432/reports
       CLICKHOUSE_USER: reports_etl
       CLICKHOUSE_PASSWORD: reports_etl
     volumes:
@@ -151,12 +169,45 @@ services:
         condition: service_healthy
       clickhouse:
         condition: service_healthy
+  seaweedfs:
+    image: chrislusf/seaweedfs
+    command: server -dir=/data -ip.bind=0.0.0.0 -s3 -s3.config=/etc/seaweedfs/s3.json
+    volumes:
+      - seaweedfs_data:/data
+    configs:
+      - source: seaweedfs_s3
+        target: /etc/seaweedfs/s3.json
+    networks: [reports_private, seaweedfs_ui]
+    ports:
+      - "127.0.0.1:8888:8888"
+
+configs:
+  seaweedfs_s3:
+    content: |
+      {
+        "identities": [
+          {
+            "name": "reports-api",
+            "credentials": [
+              {
+                "accessKey": "reports-access-key",
+                "secretKey": "${REPORTS_S3_SECRET_KEY:?Set REPORTS_S3_SECRET_KEY in .env}"
+              }
+            ],
+            "actions": ["Read", "List", "Write"]
+          }
+        ]
+      }
+
 volumes:
   report_sources_data:
   reporting_data:
   airflow_data:
   oauth_data:
+  seaweedfs_data:
 
 networks:
   reports_private:
     internal: true
+  seaweedfs_ui:
+    driver: bridge
