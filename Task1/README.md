@@ -1,27 +1,59 @@
-![Proof Key for Code](Proof_Key_for_Code.png)
+# Задание 1. Безопасность
 
-До изменений присылается токен refresh и access на клиент
-![token to client](token_to_client.png)
+## PKCE и серверная сессия
 
-![session_id_after_login](session_id_after_login.png)
+Для клиента Keycloak выбран метод PKCE `S256`.
 
+![Настройка PKCE S256](Proof_Key_for_Code.png)
 
-![sync_all_user](sync_all_user.png)
+До перехода на серверную сессию браузер получал `access_token` и `refresh_token` в ответе Keycloak.
 
-![Зашел под синхронизированным пользователем alex.johnson](login_sync_user_alex.png)
+![Ответ Keycloak с токенами в DevTools](token_to_client.png)
 
-![sync_mapper](sync_mapper.png)
+После входа через бэкенд приложение получает статус авторизации и cookie с ID сессии.
 
-![Role_mapping](role_mapping.png)
+![Ответ после входа и cookie сессии](session_id_after_login.png)
 
-![OTP Required](OTP_Required.png)
+## LDAP и одноразовый код
 
-![One-time code](One-time_code.png)
+Keycloak обновил три учетные записи из LDAP. Ошибок синхронизации нет.
 
-![oauth_yandex](oauth_yandex.png)
+![Результат синхронизации LDAP](sync_all_user.png)
 
-![user_after_login_yandex_oauth](user_after_login_yandex_oauth.png)
+Пользователь `alex.johnson` вошел и открыл страницу отчетов.
 
-![UI modal](modal.png)
+![Страница отчетов после входа LDAP-пользователя](login_sync_user_alex.png)
 
-![save yandex profile](save_yandex.png)
+При синхронизации ролей Keycloak нашел две уже существующие роли.
+
+![Результат синхронизации ролей](sync_mapper.png)
+
+В Keycloak у `alex.johnson` появилась роль `prothetic_user`.
+
+![Роли пользователя alex.johnson](role_mapping.png)
+
+В сценарии входа форма OTP обязательна.
+
+![OTP Form в настройках Keycloak](OTP_Required.png)
+
+После ввода пароля Keycloak просит одноразовый код.
+
+![Ввод одноразового кода для alex.johnson](One-time_code.png)
+
+## Вход через Яндекс ID
+
+Яндекс показывает, какие данные профиля запрашивает приложение.
+
+![Подтверждение входа через Яндекс ID](oauth_yandex.png)
+
+После входа профиль пользователя виден в личном кабинете Keycloak.
+
+![Профиль после входа через Яндекс](user_after_login_yandex_oauth.png)
+
+Приложение отдельно запрашивает согласие на получение и сохранение профиля.
+
+![Запрос согласия на сохранение профиля](modal.png)
+
+После сохранения профиля приложение показывает подтверждение.
+
+![Сообщение о сохранении профиля](save_yandex.png)
