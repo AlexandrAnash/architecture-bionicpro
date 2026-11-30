@@ -1,2 +1,9 @@
 /postgres-keycloak-data
 2024__yandex-architecture-sso.code-workspace
+.DS_Store
+__test*
+node_modules
+.venv/
+__pycache__/
+.env
+.certs
