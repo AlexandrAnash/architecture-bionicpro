@@ -1,0 +1,16 @@
+{
+  "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
+  "tasks.max": "1",
+  "database.hostname": "report-sources",
+  "database.port": "5432",
+  "database.dbname": "reports",
+  "database.user": "crm_replicator",
+  "database.password": "${env:CRM_REPLICATOR_PASSWORD}",
+  "plugin.name": "pgoutput",
+  "slot.name": "bionicpro_crm",
+  "publication.name": "crm_cdc",
+  "publication.autocreate.mode": "disabled",
+  "table.include.list": "crm\\.prostheses",
+  "topic.prefix": "bionicpro",
+  "snapshot.mode": "initial"
+}
